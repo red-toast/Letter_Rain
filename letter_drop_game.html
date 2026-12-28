@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Letter Drop</title>
+  <link rel="preconnect" href="https://googleapis.com" />
+  <link rel="preconnect" href="https://gstatic.com" crossorigin />
+  <link href="https://googleapis.com" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Press Start 2P', monospace;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #080a0f;
+      color: #e2e8f0;
+      overflow: hidden;
+    }
+
+    #game-container {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      background-color: #111622;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .screen {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      background: rgba(11, 14, 20, 0.94);
+      gap: 24px;
+      z-index: 10;
+    }
+
+    /* Semi-transparent overlay that still receives clicks for the falling Elmo power-ups */
+    #level-screen {
+      background: rgba(11, 14, 20, 0.58);
+      pointer-events: auto;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    h1 {
+      font-size: 2.2rem;
+      color: #f8fafc;
+      text-shadow: 4px 4px 0px #1e293b;
+      letter-spacing: 2px;
+      text-align: center;
+      line-height: 1.4;
+    }
+
+    .btn {
+      padding: 16px 28px;
+      font-size: 0.95rem;
+      color: #f8fafc;
+      background-color: #2563eb;
+      border: 4px solid #60a5fa;
+      box-shadow: 4px 4px 0px #0f172a;
+      cursor: pointer;
+      transition: transform 0.05s steps(1);
+    }
+
+    .btn:hover {
+      background-color: #1d4ed8;
+    }
+
+    .btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: 2px 2px 0px #0f172a;
+    }
+
+    .btn-medium {
+      background-color: #d97706;
+      border-color: #fbbf24;
+    }
+
+    .btn-medium:hover {
+      background-color: #b45309;
+    }
+
+    .btn-hard {
+      background-color: #dc2626;
+      border-color: #f87171;
+    }
+
+    .btn-hard:hover {
+      background-color: #b91c1c;
+    }
+
+    .btn-danger-wipe {
+      padding: 12px 20px;
+      font-size: 0.7rem;
+      color: #fecaca;
+      background-color: #7f1d1d;
+      border: 3px solid #ef4444;
+      box-shadow: 3px 3px 0px #090d16;
+      cursor: pointer;
+      transition: transform 0.05s steps(1);
+    }
+
+    .btn-danger-wipe:hover {
+      background-color: #991b1b;
+      border-color: #fca5a5;
+    }
+
+    .btn-danger-wipe:active {
+      transform: translate(2px, 2px);
+      box-shadow: 1px 1px 0px #090d16;
+    }
+
+    .level-buttons {
+      display: flex;
+      gap: 24px;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    /* Column card grouping each level button with its Best Level & Top Score directly underneath */
+    .level-column {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .level-column .btn {
+      width: 190px;
+      text-align: center;
+    }
+
+    .level-card-stats {
+      width: 190px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 10px;
+      background-color: rgba(15, 23, 42, 0.92);
+      border: 3px solid #334155;
+      font-size: 0.62rem;
+      color: #cbd5e1;
+      text-align: center;
+    }
+
+    .stats-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 24px;
+      background-color: rgba(15, 23, 42, 0.92);
+      border: 3px solid #334155;
+      font-size: 0.72rem;
+      color: #cbd5e1;
+      text-align: center;
+    }
+
+    .stats-highlight {
+      color: #facc15;
+    }
+
+    #status-msg {
+      color: #4ade80;
+      font-size: 0.7rem;
+      height: 18px;
+      text-align: center;
+    }
+
+    #game-controls {
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      z-index: 6;
+    }
+
+    .btn-mini {
+      padding: 8px 12px;
+      font-size: 0.6rem;
+      color: #f8fafc;
+      background-color: #1e293b;
+      border: 2px solid #475569;
+      box-shadow: 2px 2px 0px #0f172a;
+      cursor: pointer;
+    }
+
+    .btn-mini:hover {
+      background-color: #334155;
+      border-color: #60a5fa;
+    }
+
+    .btn-mini:active {
+      transform: translate(1px, 1px);
+      box-shadow: 1px 1px 0px #0f172a;
+    }
+
+    /* Invisible lower-right corner click zone for revealing the secret door */
+    #secret-corner-hotspot {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 110px;
+      height: 110px;
+      background: transparent;
+      cursor: default;
+      z-index: 15;
+    }
+
+    /* Pixel-art secret door button in bottom-right corner */
+    #secret-door-btn {
+      position: absolute;
+      right: 22px;
+      bottom: 22px;
+      width: 54px;
+      height: 82px;
+      background-color: #78350f;
+      border: 4px solid #f59e0b;
+      box-shadow:
+        inset 0 0 0 4px #451a03,
+        4px 4px 0px #090d16;
+      cursor: pointer;
+      z-index: 16;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: 8px;
+      transition: transform 0.08s steps(1);
+    }
+
+    #secret-door-btn:hover {
+      background-color: #92400e;
+      border-color: #fde047;
+      transform: translateY(-2px);
+    }
+
+    #secret-door-knob {
+      width: 8px;
+      height: 8px;
+      background-color: #facc15;
+      box-shadow: 2px 2px 0px #090d16;
+    }
+
+    /* Blank secret room with top-left Exit button */
+    #secret-room-screen {
+      position: absolute;
+      inset: 0;
+      background-color: #0b0e14;
+      z-index: 25;
+    }
+
+    #secret-exit-btn {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      padding: 12px 18px;
+      font-size: 0.75rem;
+      color: #f8fafc;
+      background-color: #1e293b;
+      border: 3px solid #64748b;
+      box-shadow: 3px 3px 0px #020617;
+      cursor: pointer;
+    }
+
+    #secret-exit-btn:hover {
+      background-color: #334155;
+      border-color: #f8fafc;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <!-- Main Menu -->
+    <div id="menu-screen" class="screen">
+      <h1>LETTER DROP</h1>
+      <button id="play-btn" class="btn">PLAY</button>
+    </div>
+
+    <!-- Level Select (with live falling letters + Elmo easter egg background) -->
+    <div id="level-screen" class="screen hidden">
+      <h1>SELECT LEVEL</h1>
+
+      <div class="level-buttons">
+        <!-- EASY Column -->
+        <div class="level-column">
+          <button id="easy-btn" class="btn">EASY</button>
+          <div class="level-card-stats">
+            <p>BEST: <span id="easy-best-level" class="stats-highlight">LV.1</span></p>
+            <p>TOP: <span id="easy-top-score" class="stats-highlight">0</span></p>
+          </div>
+        </div>
+
+        <!-- MEDIUM Column -->
+        <div class="level-column">
+          <button id="medium-btn" class="btn btn-medium">MEDIUM</button>
+          <div class="level-card-stats">
+            <p>BEST: <span id="medium-best-level" class="stats-highlight">LV.1</span></p>
+            <p>TOP: <span id="medium-top-score" class="stats-highlight">0</span></p>
+          </div>
+        </div>
+
+        <!-- HARD Column -->
+        <div class="level-column">
+          <button id="hard-btn" class="btn btn-hard">HARD</button>
+          <div class="level-card-stats">
+            <p>BEST: <span id="hard-best-level" class="stats-highlight">LV.1</span></p>
+            <p>TOP: <span id="hard-top-score" class="stats-highlight">0</span></p>
+          </div>
+        </div>
+      </div>
+
+      <button id="reset-game-btn" class="btn-danger-wipe">RESET GAME</button>
+      <p id="status-msg"></p>
+
+      <!-- Hidden lower-right corner click zone & persistent revealed secret door -->
+      <div id="secret-corner-hotspot"></div>
+      <button id="secret-door-btn" class="hidden" title="???">
+        <span id="secret-door-knob"></span>
+      </button>
+    </div>
+
+    <!-- Blank Secret Room -->
+    <div id="secret-room-screen" class="hidden">
+      <button id="secret-exit-btn">EXIT</button>
+    </div>
+
+    <!-- Game Over -->
+    <div id="gameover-screen" class="screen hidden">
+      <h1>GAME OVER</h1>
+      <div class="stats-box">
+        <p id="final-mode" style="color: #cbd5e1;">MODE: EASY</p>
+        <p id="final-score" style="color: #38bdf8;">SCORE: 0</p>
+        <p id="final-level" style="color: #94a3b8;">LEVEL REACHED: LV.1</p>
+        <p>BEST LEVEL: <span id="gameover-best-level" class="stats-highlight">LV.1</span></p>
+        <p>TOP SCORE: <span id="gameover-top-score" class="stats-highlight">0</span></p>
+      </div>
+      <div class="level-buttons">
+        <button id="restart-btn" class="btn">PLAY AGAIN</button>
+        <button id="gameover-levels-btn" class="btn">LEVELS</button>
+      </div>
+    </div>
+
+    <!-- In-Game Reset & Menu Buttons -->
+    <div id="game-controls" class="hidden">
+      <button id="ingame-reset-btn" class="btn-mini">RESET</button>
+      <button id="ingame-menu-btn" class="btn-mini">MENU</button>
+    </div>
+
+    <!-- Full-screen dynamic canvas -->
+    <canvas id="game-canvas"></canvas>
+  </div>
+
+  <script src="letter_drop_engine.js"></script>
+</body>
+</html>
