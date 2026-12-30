@@ -49,7 +49,6 @@
       z-index: 10;
     }
 
-    /* Semi-transparent overlay that still receives clicks for the falling Elmo power-ups */
     #level-screen {
       background: rgba(11, 14, 20, 0.58);
       pointer-events: auto;
@@ -135,7 +134,6 @@
       align-items: flex-start;
     }
 
-    /* Column card grouping each level button with its Best Level & Top Score directly underneath */
     .level-column {
       display: flex;
       flex-direction: column;
@@ -216,7 +214,7 @@
       box-shadow: 1px 1px 0px #0f172a;
     }
 
-    /* Invisible lower-right corner click zone for revealing the secret door */
+    /* Secret Door & Secret Cave */
     #secret-corner-hotspot {
       position: absolute;
       right: 0;
@@ -228,7 +226,6 @@
       z-index: 15;
     }
 
-    /* Pixel-art secret door button in bottom-right corner */
     #secret-door-btn {
       position: absolute;
       right: 22px;
@@ -262,11 +259,11 @@
       box-shadow: 2px 2px 0px #090d16;
     }
 
-    /* Blank secret room with top-left Exit button */
     #secret-room-screen {
       position: absolute;
       inset: 0;
-      background-color: #0b0e14;
+      background: transparent;
+      pointer-events: none;
       z-index: 25;
     }
 
@@ -276,16 +273,49 @@
       left: 20px;
       padding: 12px 18px;
       font-size: 0.75rem;
-      color: #f8fafc;
-      background-color: #1e293b;
-      border: 3px solid #64748b;
-      box-shadow: 3px 3px 0px #020617;
+      color: #fef3c7;
+      background-color: #451a03;
+      border: 3px solid #f59e0b;
+      box-shadow: 3px 3px 0px #090d16;
       cursor: pointer;
+      pointer-events: auto;
     }
 
     #secret-exit-btn:hover {
-      background-color: #334155;
-      border-color: #f8fafc;
+      background-color: #78350f;
+      border-color: #fde047;
+    }
+
+    #secret-cave-input-wrap {
+      position: absolute;
+      left: 50%;
+      top: 44%;
+      transform: translate(-50%, -50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: auto;
+      z-index: 26;
+    }
+
+    #secret-cave-input {
+      width: 230px;
+      padding: 8px 10px;
+      font-size: 0.72rem;
+      color: #fef08a;
+      background-color: #050507;
+      border: 3px solid #18181b;
+      box-shadow: 0 2px 0 #71717a;
+      text-align: center;
+      outline: none;
+    }
+
+    #secret-cave-input::placeholder {
+      color: #52525b;
+    }
+
+    #secret-cave-input:focus {
+      border-color: #facc15;
     }
   </style>
 </head>
@@ -297,7 +327,7 @@
       <button id="play-btn" class="btn">PLAY</button>
     </div>
 
-    <!-- Level Select (with live falling letters + Elmo easter egg background) -->
+    <!-- Level Select -->
     <div id="level-screen" class="screen hidden">
       <h1>SELECT LEVEL</h1>
 
@@ -340,9 +370,19 @@
       </button>
     </div>
 
-    <!-- Blank Secret Room -->
+    <!-- Secret Cave Room -->
     <div id="secret-room-screen" class="hidden">
       <button id="secret-exit-btn">EXIT</button>
+      <div id="secret-cave-input-wrap">
+        <input
+          id="secret-cave-input"
+          type="text"
+          maxlength="24"
+          placeholder="TYPE HERE..."
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </div>
     </div>
 
     <!-- Game Over -->

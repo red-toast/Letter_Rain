@@ -14,6 +14,7 @@ const gameoverLevelsBtn = document.getElementById('gameover-levels-btn');
 const secretCornerHotspot = document.getElementById('secret-corner-hotspot');
 const secretDoorBtn = document.getElementById('secret-door-btn');
 const secretExitBtn = document.getElementById('secret-exit-btn');
+const secretCaveInput = document.getElementById('secret-cave-input');
 
 const gameControls = document.getElementById('game-controls');
 const ingameResetBtn = document.getElementById('ingame-reset-btn');
@@ -37,7 +38,6 @@ const gameoverTopScoreDisplay = document.getElementById('gameover-top-score');
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
 
-// Resize canvas dynamically to take up the full browser page
 function resizeCanvas() {
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
@@ -46,13 +46,11 @@ function resizeCanvas() {
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 
-// Pixel art renders on a 2px grid while text renders at full native resolution
 const PX = 2;
 function snapPx(val) {
   return Math.round(val / PX) * PX;
 }
 
-// Persistent per-mode records & secret door state stored in localStorage
 let modeRecords = {
   EASY: {
     topScore: parseInt(localStorage.getItem('letterDrop_EASY_topScore') || '0', 10),
@@ -69,6 +67,10 @@ let modeRecords = {
 };
 let secretDoorUnlocked = localStorage.getItem('letterDrop_secretDoor') === 'true';
 let currentMode = 'EASY';
+
+let activeElmoOrb = null;
+let elmoPassphraseReady = false;
+let elmoInputBuffer = '';
 
 function syncSecretDoorVisibility() {
   if (secretDoorUnlocked) {
@@ -132,7 +134,6 @@ function resetAllGameData() {
 
 updateRecordDisplays();
 
-// Web Audio API setup for retro 8-bit sound effects
 let audioCtx = null;
 
 function initAudio() {
@@ -352,20 +353,23 @@ let lastTime = 0;
 
 // Power-up scheduling & active timers
 let nextPowerupScore = 200;
-let freezeTimer = 0;          // Power-up 1: Freezes letters & spawns for 5s
-let spamRushTimer = 0;        // Power-up 2: Rushed same-letter spawns for 5s
+let freezeTimer = 0;
+let spamRushTimer = 0;
 let spamRushChar = 'A';
-let kaboomQueueActive = false; // Power-up 3: Clears screen letters one by one
+let kaboomQueueActive = false;
 let kaboomStepTimer = 0;
 let powerupBannerText = '';
 let powerupBannerTimer = 0;
 
-// Level Select Background & Elmo Easter Egg State
+// Level Select Background & Secret Cave State
 let bgLetterSpawnCount = 0;
 let bgPowerupSpawnCount = 0;
 let activeElmoOrb = null;
 let elmoPassphraseReady = false;
 let elmoInputBuffer = '';
+let isSecretCaveActive = false;
+let lavaChars = [];
+let caveEmbers = [];
 
 // Testing Admin Mode state (type "addmin" + Enter to toggle)
 let adminMode = false;
@@ -590,7 +594,7 @@ ingameMenuBtn.addEventListener('click', () => {
   menuScreen.classList.remove('hidden');
 });
 
-// Secret Door & Secret Room Interactions
+// Secret Door & Secret Cave Interactions
 secretCornerHotspot.addEventListener('click', () => {
   if (!isLevelSelectBgActive) return;
 
@@ -612,10 +616,13 @@ secretDoorBtn.addEventListener('click', () => {
   playClickSound();
   levelScreen.classList.add('hidden');
   secretRoomScreen.classList.remove('hidden');
+  enterSecretCave();
 });
 
 secretExitBtn.addEventListener('click', () => {
   playClickSound();
+  isSecretCaveActive = false;
+  if (secretCaveInput) secretCaveInput.blur();
   secretRoomScreen.classList.add('hidden');
   updateRecordDisplays();
   levelScreen.classList.remove('hidden');
@@ -683,15 +690,12 @@ function startGame(mode = 'EASY') {
 }
 
 function getEligiblePowerupIds() {
-  // 1 (Freeze) and 2 (Rushed) are always available
   const pool = [1, 2];
 
-  // 3 (Kaboom): Medium or Hard mode, Level 5+
   if ((currentMode === 'MEDIUM' || currentMode === 'HARD') && speedTier >= 5) {
     pool.push(3);
   }
 
-  // 4 (Living): Hard mode only, Level 5+ (and below 5 lives)
   if (currentMode === 'HARD' && speedTier >= 5 && lives < 5) {
     pool.push(4);
   }
@@ -702,7 +706,6 @@ function getEligiblePowerupIds() {
 function rollPowerupId() {
   const eligible = getEligiblePowerupIds();
 
-  // Kaboom has a strict 1/10 (10%) probability when unlocked
   if (eligible.includes(3)) {
     if (Math.random() < 0.10) {
       return 3;
@@ -791,14 +794,12 @@ function activatePowerupById(id, orbX = canvas.width / 2, orbY = canvas.height /
   triggerGDExplosion(orbX, orbY, false, true);
 
   if (id === 1) {
-    // 1. FREEZE: stops all falling letters & spawns for 5 seconds
     freezeTimer = 5000;
     powerupBannerText = 'FREEZE! (5S)';
     powerupBannerTimer = 1800;
     screenFlashAlpha = 0.28;
     screenFlashColor = '125, 211, 252';
   } else if (id === 2) {
-    // 2. RUSHED: spawns the same character repeatedly for 5 seconds
     spamRushChar = getRandomPlayableChar();
     spamRushTimer = 5000;
     spawnTimer = 0;
@@ -808,7 +809,6 @@ function activatePowerupById(id, orbX = canvas.width / 2, orbY = canvas.height /
     screenFlashAlpha = 0.26;
     screenFlashColor = '250, 204, 21';
   } else if (id === 3) {
-    // 3. KABOOM: clears all letters on screen one by one
     kaboomQueueActive = true;
     kaboomStepTimer = 0;
     powerupBannerText = 'KABOOM! CHAIN CLEAR';
@@ -816,7 +816,6 @@ function activatePowerupById(id, orbX = canvas.width / 2, orbY = canvas.height /
     screenFlashAlpha = 0.32;
     screenFlashColor = '249, 115, 22';
   } else if (id === 4) {
-    // 4. LIVING: grants +1 life up to a maximum of 5 lives
     maxLives = Math.min(5, Math.max(maxLives, lives + 1));
     lives = Math.min(5, lives + 1);
     powerupBannerText = `LIVING! +1 HEART (${lives}/5)`;
@@ -898,6 +897,10 @@ function triggerGDExplosion(x, y, isDamage = false, isPowerup = false) {
 
 // Typing input for Level Select Elmo passphrase & Gameplay
 window.addEventListener('keydown', (e) => {
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') {
+    return;
+  }
+
   if (isLevelSelectBgActive && !levelScreen.classList.contains('hidden')) {
     if (activeElmoOrb && powerupOrbs.includes(activeElmoOrb) && e.key.length === 1) {
       elmoInputBuffer = (elmoInputBuffer + e.key.toLowerCase()).slice(-20);
@@ -928,13 +931,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  // While Admin Mode is active, keys 1-4 trigger all four power-ups directly
   if (adminMode && ['1', '2', '3', '4'].includes(e.key)) {
     activatePowerupById(Number(e.key));
     return;
   }
 
-  // While Admin Mode is active, "+" or "=" levels up immediately
   if (adminMode && (e.key === '+' || e.key === '=')) {
     score = speedTier * 100;
     triggerLevelUp();
@@ -957,7 +958,6 @@ window.addEventListener('keydown', (e) => {
     if (!HARD_CHAR_POOL.includes(targetChar)) return;
   }
 
-  // Check if pressed key advances a floating yellow power-up orb word
   let orbIndex = -1;
   let lowestOrbY = -1;
 
@@ -982,7 +982,6 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  // Otherwise target the lowest matching falling character
   let targetIndex = -1;
   let lowestY = -1;
 
@@ -1111,7 +1110,7 @@ function drawActivePowerupStatus() {
 
   if (adminMode) {
     ctx.fillStyle = '#facc15';
-    ctx.fillText('ADMIN [1:FRZ 2:RSH 3:KBM 4:LIV]', 20, statusY);
+    ctx.fillText('ADMIN [1-4:PWR  +:LV UP]', 20, statusY);
     statusY += 22;
   }
 
@@ -1158,7 +1157,6 @@ function drawHUD() {
 
   drawActivePowerupStatus();
 }
-
 function drawBanners(dt) {
   if (levelUpTimer > 0) {
     levelUpTimer = Math.max(0, levelUpTimer - dt);
@@ -1255,12 +1253,305 @@ function getCharacterBaseColor(char) {
   return '#38bdf8';
 }
 
+// Secret Cave Art & Animation
+const CAVE_PX = 12;
+function snapCave(val) {
+  return Math.round(val / CAVE_PX) * CAVE_PX;
+}
+
+let caveAnimTimer = 0;
+let caveAnimFrame = 0;
+let lavaCharSpawnTimer = 0;
+
+const LAVA_WAVE_PATTERN = [
+  [0, -1, -2, -1, 0, 1, 2, 1, 0, -1],
+  [0, 1, 2, 1, 0, -1, -2, -1, 0, 1]
+];
+
+function getLavaSurfaceY(x, frame) {
+  const baseY = snapCave(canvas.height * 0.76);
+  const tileCol = Math.floor(x / CAVE_PX);
+  const pattern = LAVA_WAVE_PATTERN[frame];
+  const idx = ((tileCol % pattern.length) + pattern.length) % pattern.length;
+  return baseY + pattern[idx] * CAVE_PX;
+}
+
+function spawnRisingLavaCharacter(randomHeight = false) {
+  const baseY = snapCave(canvas.height * 0.76);
+  const char = HARD_CHAR_POOL[Math.floor(Math.random() * HARD_CHAR_POOL.length)];
+  const padding = 64;
+  const x = snapPx(padding + Math.random() * Math.max(80, canvas.width - padding * 2));
+
+  const startY = randomHeight
+    ? snapPx(90 + Math.random() * Math.max(120, baseY - 110))
+    : snapPx(baseY + CAVE_PX);
+
+  lavaChars.push({
+    char,
+    x,
+    y: startY,
+    vy: 0.7 + Math.random() * 0.8,
+    swayPhase: Math.random() * Math.PI * 2,
+    swaySpeed: 0.03 + Math.random() * 0.025,
+    alpha: 1
+  });
+}
+
+function enterSecretCave() {
+  isSecretCaveActive = true;
+  lavaChars = [];
+  caveEmbers = [];
+  caveAnimTimer = 0;
+  caveAnimFrame = 0;
+  lavaCharSpawnTimer = 0;
+
+  for (let i = 0; i < 15; i++) {
+    spawnRisingLavaCharacter(true);
+  }
+}
+
+function drawRaggedMossyWallHole(centerX, centerY, frame) {
+  const cx = snapCave(centerX);
+  const cy = snapCave(centerY);
+
+  const holeRows = [
+    [-7, -4, -1],
+    [-7, 3, 5],
+    [-6, -5, 6],
+    [-5, -7, 6],
+    [-4, -8, 8],
+    [-3, -9, 9],
+    [-2, -13, 13],
+    [-1, -15, 15],
+    [0, -16, 15],
+    [1, -16, 14],
+    [2, -15, 11],
+    [3, -12, 8],
+    [4, -6, 6]
+  ];
+
+  ctx.fillStyle = '#b5b8bd';
+  holeRows.forEach(([rOff, lCol, rCol]) => {
+    const ry = cy + rOff * CAVE_PX;
+    const lx = cx + lCol * CAVE_PX;
+    const rw = (rCol - lCol) * CAVE_PX;
+    ctx.fillRect(lx, ry, rw, CAVE_PX);
+  });
+
+  ctx.fillStyle = '#8e9299';
+  holeRows.forEach(([rOff, lCol, rCol]) => {
+    const ry = cy + rOff * CAVE_PX;
+    const rx = cx + (rCol - 1) * CAVE_PX;
+    ctx.fillRect(rx, ry, CAVE_PX, CAVE_PX);
+  });
+
+  const mossBlocks = [
+    [-8, -4, 3, 1],
+    [-7, -5, 2, 1],
+    [-8, 3, 2, 1],
+    [-7, 2, 4, 1],
+    [-6, 5, 3, 1],
+    [-5, -8, 3, 1],
+    [-4, -9, 2, 1],
+    [-4, 7, 2, 1],
+    [-3, -13, 4, 1],
+    [-2, -15, 3, 1],
+    [-1, -16, 2, 1],
+    [-3, 10, 4, 1],
+    [-2, 13, 3, 1],
+    [-1, 14, 2, 1]
+  ];
+
+  mossBlocks.forEach(([rOff, cOff, wCols, hRows]) => {
+    const mx = cx + cOff * CAVE_PX;
+    const my = cy + rOff * CAVE_PX;
+    ctx.fillStyle = '#84cc16';
+    ctx.fillRect(mx, my, wCols * CAVE_PX, hRows * CAVE_PX);
+    ctx.fillStyle = '#a3e635';
+    ctx.fillRect(mx, my, Math.max(CAVE_PX, (wCols - 1) * CAVE_PX), Math.round(CAVE_PX * 0.5));
+  });
+
+  const fireBlocks = [
+    { c: -12, r: 2, h: 3 },
+    { c: -11, r: 2, h: 4 },
+    { c: -10, r: 3, h: 2 },
+    { c: -5, r: 4, h: 2 },
+    { c: -4, r: 4, h: 2 },
+    { c: -2, r: 4, h: 2 },
+    { c: 0, r: 4, h: 2 },
+    { c: 2, r: 4, h: 2 },
+    { c: 4, r: 4, h: 1 },
+    { c: 9, r: 2, h: 2 },
+    { c: 11, r: 1, h: 2 },
+    { c: 12, r: 1, h: 3 }
+  ];
+
+  fireBlocks.forEach((fb, idx) => {
+    const fx = cx + fb.c * CAVE_PX;
+    const fy = cy + fb.r * CAVE_PX;
+    const flickerH = ((idx + frame) % 2 === 0 ? fb.h : Math.max(1, fb.h - 1)) * CAVE_PX;
+
+    ctx.fillStyle = '#ea580c';
+    ctx.fillRect(fx, fy, CAVE_PX, flickerH);
+
+    if ((idx + frame) % 2 === 0) {
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(fx, fy, CAVE_PX, Math.round(CAVE_PX * 0.5));
+    }
+  });
+}
+
+function drawOrangeLavaPool(frame) {
+  for (let x = 0; x < canvas.width + CAVE_PX; x += CAVE_PX) {
+    const topY = getLavaSurfaceY(x, frame);
+    const fillH = canvas.height - topY;
+
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x, topY, CAVE_PX, CAVE_PX);
+
+    ctx.fillStyle = '#f97316';
+    ctx.fillRect(x, topY + CAVE_PX, CAVE_PX, Math.max(0, fillH - CAVE_PX));
+  }
+}
+
+function updateAndDrawRisingLavaChars(dt, frameScale) {
+  lavaCharSpawnTimer += dt;
+  if (lavaCharSpawnTimer >= 440) {
+    lavaCharSpawnTimer = 0;
+    if (lavaChars.length < 20) {
+      spawnRisingLavaCharacter(false);
+    }
+  }
+
+  ctx.font = '24px "Press Start 2P", monospace';
+  ctx.textAlign = 'center';
+
+  for (let i = lavaChars.length - 1; i >= 0; i--) {
+    const lc = lavaChars[i];
+    lc.y -= lc.vy * frameScale;
+    lc.swayPhase += lc.swaySpeed * frameScale;
+    const drawX = snapPx(lc.x + Math.sin(lc.swayPhase) * 14);
+    const drawY = snapPx(lc.y);
+
+    if (lc.y < 120) {
+      lc.alpha = Math.max(0, (lc.y - 45) / 75);
+    }
+
+    if (lc.y <= 45 || lc.alpha <= 0) {
+      lavaChars.splice(i, 1);
+      continue;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = lc.alpha;
+
+    ctx.fillStyle = '#18181b';
+    ctx.fillText(lc.char, drawX + 3, drawY + 3);
+
+    ctx.fillStyle = '#fef08a';
+    ctx.fillText(lc.char, drawX, drawY);
+    ctx.restore();
+  }
+}
+
+function drawSecretCave(dt) {
+  const frameScale = dt / 16.667;
+
+  caveAnimTimer += dt;
+  if (caveAnimTimer >= 420) {
+    caveAnimTimer = 0;
+    caveAnimFrame = caveAnimFrame === 0 ? 1 : 0;
+  }
+
+  ctx.fillStyle = '#3a3a3d';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const stalactiteSpacing = CAVE_PX * 14;
+  for (let x = CAVE_PX * 4; x < canvas.width; x += stalactiteSpacing) {
+    const hash = Math.abs(Math.sin(x * 0.023));
+    const totalH = snapCave(CAVE_PX * 8 + hash * CAVE_PX * 6);
+
+    ctx.fillStyle = '#783f22';
+    ctx.fillRect(x, 0, CAVE_PX * 2, Math.round(totalH * 0.45));
+    ctx.fillRect(x + 4, Math.round(totalH * 0.45), CAVE_PX, Math.round(totalH * 0.35));
+    ctx.fillRect(x + 8, Math.round(totalH * 0.80), Math.round(CAVE_PX * 0.5), Math.round(totalH * 0.20));
+  }
+
+  drawRaggedMossyWallHole(canvas.width / 2, canvas.height * 0.44, caveAnimFrame);
+  updateAndDrawRisingLavaChars(dt, frameScale);
+  drawOrangeLavaPool(caveAnimFrame);
+}
+
+// Main Animation Loop
 function gameLoop(timestamp) {
   if (!isPlaying && !isLevelSelectBgActive) return;
 
   const dt = Math.min(timestamp - lastTime, 50);
   lastTime = timestamp;
   const frameScale = dt / 16.667;
+
+  if (isSecretCaveActive) {
+    spawnTimer += dt;
+    if (spawnTimer >= nextSpawnDelay) {
+      spawnLetter();
+      spawnTimer = 0;
+      nextSpawnDelay = getRandomSpawnDelay();
+    }
+
+    const mult = getSpeedMultiplier();
+    const currentSlowDrift = BASE_CONFIG.slowDriftSpeed * mult;
+    const currentBrakeDecel = BASE_CONFIG.brakeDecel * mult;
+    const currentPauseDuration = Math.max(300, BASE_CONFIG.pauseDuration / mult);
+    const currentGravity = BASE_CONFIG.gravity * mult;
+    const pauseY = getPauseStartY();
+
+    for (let i = letters.length - 1; i >= 0; i--) {
+      const item = letters[i];
+      if (item.phase === 'entry') {
+        item.vy -= currentBrakeDecel * frameScale;
+        if (item.vy <= currentSlowDrift) {
+          item.vy = currentSlowDrift;
+          item.phase = 'drift';
+        }
+        item.y += item.vy * frameScale;
+      } else if (item.phase === 'drift') {
+        item.y += currentSlowDrift * frameScale;
+        if (item.y >= pauseY) {
+          item.phase = 'pause';
+          item.pauseTimer = 0;
+        }
+      } else if (item.phase === 'pause') {
+        item.pauseTimer += dt;
+        if (item.pauseTimer >= currentPauseDuration) {
+          item.phase = 'gravity';
+          item.vy = 0.375 * mult;
+        }
+      } else if (item.phase === 'gravity') {
+        item.vy += currentGravity * frameScale;
+        item.y += item.vy * frameScale;
+      }
+      if (item.y >= canvas.height - 20) {
+        letters.splice(i, 1);
+      }
+    }
+
+    for (let i = powerupOrbs.length - 1; i >= 0; i--) {
+      const orb = powerupOrbs[i];
+      orb.y += BASE_CONFIG.orbFloatSpeed * frameScale;
+      if (orb.y > canvas.height + 32) {
+        if (orb === activeElmoOrb) {
+          activeElmoOrb = null;
+          elmoPassphraseReady = false;
+          elmoInputBuffer = '';
+        }
+        powerupOrbs.splice(i, 1);
+      }
+    }
+
+    drawSecretCave(dt);
+    requestAnimationFrame(gameLoop);
+    return;
+  }
 
   if (!isLevelSelectBgActive) {
     if (freezeTimer > 0) {
@@ -1270,7 +1561,6 @@ function gameLoop(timestamp) {
       spamRushTimer = Math.max(0, spamRushTimer - dt);
     }
 
-    // Kaboom chain-clears remaining letters one by one every 95ms
     if (kaboomQueueActive) {
       if (letters.length === 0) {
         kaboomQueueActive = false;
